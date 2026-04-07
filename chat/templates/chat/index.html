@@ -1,0 +1,242 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ShopCare — Support</title>
+  <link rel="stylesheet" href="{% static 'chat/app.css' %}">
+</head>
+<body>
+  <div class="app">
+    <header class="header">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">SC</div>
+        <div>
+          <h1>ShopCare Support</h1>
+          <p>Orders, products, refunds, complaints &amp; delivery — we’re here to help</p>
+        </div>
+      </div>
+      <div class="header-actions">
+        <p class="live-intent" id="live-intent" aria-live="polite"></p>
+        <div class="header-actions-row">
+          <button type="button" class="btn" id="btn-new-chat" title="Start a fresh conversation">New chat</button>
+        </div>
+      </div>
+    </header>
+
+    <div class="error-banner" id="error-banner" role="alert"></div>
+
+    <section class="chat-panel" aria-label="Chat">
+      <div class="messages" id="messages">
+        <p class="welcome" id="welcome">
+          <strong>Hi there!</strong><br>
+          Ask about orders, refunds, products, complaints, or general questions — I’ll keep context in this chat. Your <strong>intent</strong> shows under each reply for this demo.
+        </p>
+      </div>
+      <div class="typing" id="typing" aria-live="polite">Assistant is typing…</div>
+      <form class="composer" id="composer" autocomplete="off">
+        <label for="input" class="visually-hidden">Your message</label>
+        <textarea
+          id="input"
+          rows="1"
+          placeholder="Type your message…"
+          required
+        ></textarea>
+        <button type="submit" class="btn btn-primary" id="btn-send">Send</button>
+      </form>
+    </section>
+  </div>
+
+  <script>
+(function () {
+  const STORAGE_KEY = "crm_chat_session_id";
+  const API_URL = "/api/chat/";
+
+  const INTENT_LABELS = {
+    order_tracking: "Order tracking",
+    cancellation: "Cancellation",
+    refund: "Refund",
+    product_inquiry: "Product inquiry",
+    complaint: "Complaint",
+    general: "General inquiry",
+  };
+
+  const messagesEl = document.getElementById("messages");
+  const inputEl = document.getElementById("input");
+  const composerEl = document.getElementById("composer");
+  const btnSend = document.getElementById("btn-send");
+  const btnNew = document.getElementById("btn-new-chat");
+  const typingEl = document.getElementById("typing");
+  const errorEl = document.getElementById("error-banner");
+  const liveIntentEl = document.getElementById("live-intent");
+
+  let sessionId = localStorage.getItem(STORAGE_KEY) || null;
+  let sending = false;
+
+  function formatIntent(intent) {
+    if (!intent) return "—";
+    return INTENT_LABELS[intent] || intent;
+  }
+
+  function setLiveIntent(intent) {
+    if (!liveIntentEl) return;
+    if (!intent) {
+      liveIntentEl.textContent = "";
+      return;
+    }
+    liveIntentEl.innerHTML =
+      "Last intent: <strong>" + formatIntent(intent) + "</strong>";
+  }
+
+  function showError(msg, intent) {
+    errorEl.innerHTML = "";
+    const p = document.createElement("p");
+    p.className = "error-text";
+    p.textContent = msg;
+    errorEl.appendChild(p);
+    if (intent) {
+      const sub = document.createElement("p");
+      sub.className = "error-intent";
+      sub.textContent = "Intent: " + formatIntent(intent);
+      errorEl.appendChild(sub);
+    }
+    errorEl.classList.add("visible");
+  }
+
+  function clearError() {
+    errorEl.innerHTML = "";
+    errorEl.classList.remove("visible");
+  }
+
+  function hideWelcome() {
+    const w = document.getElementById("welcome");
+    if (w && w.parentNode) {
+      w.remove();
+    }
+  }
+
+  function appendBubble(role, text, extraClass) {
+    hideWelcome();
+    const div = document.createElement("div");
+    div.className = "msg " + role + (extraClass ? " " + extraClass : "");
+    div.textContent = text;
+    messagesEl.appendChild(div);
+    messagesEl.scrollTop = messagesEl.scrollHeight;
+  }
+
+  function setTyping(on) {
+    typingEl.classList.toggle("visible", on);
+    if (on) {
+      messagesEl.scrollTop = messagesEl.scrollHeight;
+    }
+  }
+
+  async function sendMessage(text) {
+    if (!text || sending) return;
+    sending = true;
+    clearError();
+    btnSend.disabled = true;
+    appendBubble("user", text);
+    inputEl.value = "";
+    inputEl.style.height = "auto";
+    setTyping(true);
+
+    const body = { message: text };
+    if (sessionId) {
+      body.session_id = sessionId;
+    }
+
+    try {
+      const res = await fetch(API_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      const data = await res.json().catch(function () {
+        return {};
+      });
+
+      if (!res.ok) {
+        showError(
+          data.error || "Something went wrong. Please try again.",
+          data.intent
+        );
+        return;
+      }
+
+      if (data.session_id) {
+        sessionId = data.session_id;
+        localStorage.setItem(STORAGE_KEY, sessionId);
+      }
+
+      const wrap = document.createElement("div");
+      wrap.className = "msg-wrap";
+      const bubble = document.createElement("div");
+      bubble.className = "msg assistant" + (data.handoff ? " handoff" : "");
+      bubble.textContent = data.reply || "";
+      wrap.appendChild(bubble);
+      const meta = document.createElement("div");
+      meta.className = "msg-meta";
+      const intentPill = document.createElement("span");
+      intentPill.className = "intent-pill";
+      intentPill.textContent = formatIntent(data.intent);
+      meta.appendChild(intentPill);
+      if (data.handoff) {
+        const ho = document.createElement("span");
+        ho.className = "handoff-pill";
+        ho.textContent = "Human handoff";
+        meta.appendChild(ho);
+      }
+      wrap.appendChild(meta);
+      messagesEl.appendChild(wrap);
+      setLiveIntent(data.intent);
+      messagesEl.scrollTop = messagesEl.scrollHeight;
+    } catch (e) {
+      showError("Network error. Check your connection and try again.");
+    } finally {
+      setTyping(false);
+      sending = false;
+      btnSend.disabled = false;
+      inputEl.focus();
+    }
+  }
+
+  composerEl.addEventListener("submit", function (e) {
+    e.preventDefault();
+    const text = (inputEl.value || "").trim();
+    sendMessage(text);
+  });
+
+  inputEl.addEventListener("keydown", function (e) {
+    if (e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault();
+      composerEl.requestSubmit();
+    }
+  });
+
+  inputEl.addEventListener("input", function () {
+    inputEl.style.height = "auto";
+    inputEl.style.height = Math.min(inputEl.scrollHeight, 120) + "px";
+  });
+
+  btnNew.addEventListener("click", function () {
+    localStorage.removeItem(STORAGE_KEY);
+    sessionId = null;
+    messagesEl.innerHTML = "";
+    const p = document.createElement("p");
+    p.className = "welcome";
+    p.id = "welcome";
+    p.innerHTML =
+      "<strong>New conversation started.</strong><br>How can I help you today?";
+    messagesEl.appendChild(p);
+    setLiveIntent(null);
+    clearError();
+    inputEl.focus();
+  });
+
+  inputEl.focus();
+})();
+  </script>
+</body>
+</html>
