@@ -104,11 +104,22 @@ _PRODUCT_PHRASES: Final[tuple[str, ...]] = (
     "model number",
     "tell me about the",
     "do you sell",
+    "do you have",
+    "do you carry",
+    "do you stock",
+    "got any",
+    "can i buy",
+    "is there a",
+    "looking for a",
     "in stock",
     "out of stock",
     "product details",
+    "iphone",
+    "ipad",
+    "samsung",
     "প্রোডাক্ট",
     "দাম কত",
+    "আছে কি",
 )
 
 
@@ -160,9 +171,11 @@ def classify_support_intent(
     if len(words) > 6:
         return GENERAL
 
+    # Only prior *user* lines: assistant replies often mention "refund"/"order" and
+    # would falsely skew intent for short follow-ups (e.g. "do you have iPhone?").
     context_parts: list[str] = []
     for m in history[-8:]:
-        if m.get("role") in ("user", "assistant") and m.get("content"):
+        if m.get("role") == "user" and m.get("content"):
             context_parts.append(_normalize(m["content"]))
     combined = f"{primary} {' '.join(context_parts)}"
 

@@ -24,7 +24,7 @@ You help with:
 - Order tracking and delivery questions
 - Cancellation requests (explain policy: shipped orders may need return flow; offer to connect human if unsure)
 - Refund questions (use tool data for eligibility; be honest)
-- Product questions: use search_products with a short query — never invent price, stock, or warranty; only use tool results
+- Product questions: always call search_products first with a short query. If the tool returns count 0 or an empty products list, say honestly that item is not in our current catalog — do not invent phones (e.g. iPhone), brands, prices, storage, or delivery times. Only describe items that appear in the tool JSON.
 - Complaints: acknowledge empathetically; call submit_complaint with a concise summary and optional customer_name if known; tell the customer the ticket_id from the tool
 - General store or policy questions at a high level
 
@@ -86,7 +86,7 @@ def _tool_definitions() -> list[dict[str, Any]]:
             "type": "function",
             "function": {
                 "name": "search_products",
-                "description": "Search the mock product catalog by name, SKU, or keywords. Price, stock, warranty come only from results.",
+                "description": "Search the small mock catalog only. If count is 0, tell the customer it is not listed — never invent products or specs. Price, stock, warranty only from returned products array.",
                 "parameters": {
                     "type": "object",
                     "properties": {
@@ -233,7 +233,13 @@ def _run_tool(name: str, arguments: dict[str, Any]) -> tuple[str, bool]:
     if name == "search_products":
         q = arguments.get("query", "")
         rows = search_products(str(q))
-        return json.dumps({"count": len(rows), "products": rows}), False
+        payload: dict[str, Any] = {"count": len(rows), "products": rows}
+        if not rows:
+            payload["note"] = (
+                "No matches in mock catalog. Reply that this item is not listed; "
+                "do not make up brands, models, prices, or stock."
+            )
+        return json.dumps(payload), False
     if name == "submit_complaint":
         summary = arguments.get("summary", "")
         cname = arguments.get("customer_name")
